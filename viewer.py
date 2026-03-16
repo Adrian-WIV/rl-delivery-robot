@@ -1,3 +1,4 @@
+import argparse
 import pickle
 import sys
 from dataclasses import dataclass
@@ -27,6 +28,7 @@ GRID_OFFSET_Y = (PANEL_HEIGHT - GRID_PIXEL_SIZE) // 2
 FPS = 60
 MODE_1_STEPS_PER_SECOND = 8.0
 MODE_2_STEPS_PER_SECOND = 240.0
+MODE_3_STEPS_PER_SECOND = 520.0
 
 COLOR_BG = (245, 244, 239)
 COLOR_PANEL_DIVIDER = (35, 35, 35)
@@ -108,7 +110,7 @@ class HeatmapRenderer:
 
 
 class Viewer:
-    def __init__(self, daten: dict) -> None:
+    def __init__(self, daten: dict, start_mode: int | None = None) -> None:
         pygame.init()
         pygame.display.set_caption("RL Delivery Robot - Demo")
         self.screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
@@ -140,6 +142,18 @@ class Viewer:
         self.step_accumulator = 0.0
         self.freeze_prompt = ""
 
+        self.button_specs = [
+            ("progression", "Progression", pygame.Rect(20, 592, 190, 36)),
+            ("schnell", "Schnell", pygame.Rect(220, 592, 170, 36)),
+            ("turbo", "Turbo", pygame.Rect(400, 592, 160, 36)),
+            ("neu", "Neu", pygame.Rect(1020, 592, 110, 36)),
+            ("menue", "Menue", pygame.Rect(1140, 592, 120, 36)),
+        ]
+
+        if start_mode in (1, 2, 3):
+            self.mode = start_mode
+            self.restart_mode()
+
     def restart_mode(self) -> None:
         self.heatmap.reset()
         self.step_accumulator = 0.0
@@ -167,6 +181,8 @@ class Viewer:
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 return False
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                self.handle_mouse_click(event.pos)
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     return False
@@ -175,6 +191,9 @@ class Viewer:
                     self.restart_mode()
                 elif event.key == pygame.K_2:
                     self.mode = 2
+                    self.restart_mode()
+                elif event.key == pygame.K_3:
+                    self.mode = 3
                     self.restart_mode()
                 elif event.key == pygame.K_r:
                     if self.state != "menu":
@@ -196,11 +215,37 @@ class Viewer:
                             self.state = "finished"
         return True
 
+    def handle_mouse_click(self, pos: tuple[int, int]) -> None:
+        for button_id, _label, rect in self.button_specs:
+            if rect.collidepoint(pos):
+                if button_id == "progression":
+                    self.mode = 1
+                    self.restart_mode()
+                elif button_id == "schnell":
+                    self.mode = 2
+                    self.restart_mode()
+                elif button_id == "turbo":
+                    self.mode = 3
+                    self.restart_mode()
+                elif button_id == "neu":
+                    if self.state == "menu":
+                        self.restart_mode()
+                    else:
+                        self.restart_mode()
+                elif button_id == "menue":
+                    self.switch_to_menu()
+                return
+
     def update(self, dt: float) -> None:
         if self.state != "running":
             return
 
-        steps_per_second = MODE_1_STEPS_PER_SECOND if self.mode == 1 else MODE_2_STEPS_PER_SECOND
+        if self.mode == 1:
+            steps_per_second = MODE_1_STEPS_PER_SECOND
+        elif self.mode == 2:
+            steps_per_second = MODE_2_STEPS_PER_SECOND
+        else:
+            steps_per_second = MODE_3_STEPS_PER_SECOND
         step_interval = 1.0 / steps_per_second
         self.step_accumulator += dt
 
@@ -249,6 +294,8 @@ class Viewer:
             self.draw_menu_overlay()
         elif self.state == "mode1_wait_space":
             self.draw_freeze_prompt()
+
+        self.draw_control_buttons()
 
         pygame.display.flip()
 
@@ -324,7 +371,7 @@ class Viewer:
         panel_surface.blit(overlay, (overlay_rect.x, overlay_rect.y))
 
         paket_text = "ja" if self.current_state[2] == 1 else "nein"
-        if self.mode == 2:
+        if self.mode in (2, 3):
             ep_text = f"Episode {self.current_episode_index + 1} / 100"
         else:
             ep_text = f"Episode {self.current_episode_index + 1}"
@@ -334,7 +381,7 @@ class Viewer:
         panel_surface.blit(text_surface, (overlay_rect.x + 12, overlay_rect.y + 10))
 
     def draw_menu_overlay(self) -> None:
-        text = "1 = Progression   2 = Schnelldurchlauf"
+        text = "1 = Progression   2 = Schnelldurchlauf   3 = Turbo"
         surface = self.font_large.render(text, True, COLOR_TEXT_DARK)
         rect = surface.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2))
 
@@ -353,6 +400,22 @@ class Viewer:
         overlay.fill((0, 0, 0, 150))
         self.screen.blit(overlay, (bg_rect.x, bg_rect.y))
         self.screen.blit(surface, rect)
+
+    def draw_control_buttons(self) -> None:
+        for button_id, label, rect in self.button_specs:
+            if button_id in ("progression", "schnell", "turbo"):
+                if (button_id == "progression" and self.mode == 1) or (button_id == "schnell" and self.mode == 2) or (button_id == "turbo" and self.mode == 3):
+                    fill = (220, 240, 255)
+                else:
+                    fill = (255, 255, 255)
+            else:
+                fill = (245, 245, 245)
+
+            pygame.draw.rect(self.screen, fill, rect, border_radius=6)
+            pygame.draw.rect(self.screen, (70, 70, 70), rect, width=2, border_radius=6)
+            text_surface = self.font_small.render(label, True, (20, 20, 20))
+            text_rect = text_surface.get_rect(center=rect.center)
+            self.screen.blit(text_surface, text_rect)
 
     def run(self) -> None:
         aktiv = True
@@ -374,10 +437,29 @@ def lade_daten(dateipfad: Path) -> dict:
         return pickle.load(f)
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="RL Delivery Robot Viewer")
+    parser.add_argument(
+        "--start-mode",
+        choices=["progression", "schnell", "turbo"],
+        default=None,
+        help="Startet den Viewer direkt in einem Modus.",
+    )
+    return parser.parse_args()
+
+
 def main() -> None:
+    args = parse_args()
     dateipfad = Path(__file__).with_name("episodes.pkl")
     daten = lade_daten(dateipfad)
-    viewer = Viewer(daten)
+
+    mode_map = {
+        None: None,
+        "progression": 1,
+        "schnell": 2,
+        "turbo": 3,
+    }
+    viewer = Viewer(daten, start_mode=mode_map[args.start_mode])
     viewer.run()
 
 
